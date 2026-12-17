@@ -74,6 +74,7 @@ h2{font-family:var(--cond);font-weight:700;font-size:1.5rem;letter-spacing:.01em
 .textlink:hover{text-decoration:underline}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sortby{display:inline-flex;align-items:center;gap:8px;font-family:var(--cond);font-weight:600;font-size:1rem;letter-spacing:.03em;color:var(--muted);margin-left:auto}
 .chip{border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 13px;font-family:var(--cond);font-weight:600;font-size:1rem;letter-spacing:.03em;display:inline-flex;gap:7px;align-items:center}
 .chip .n{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500}
 .chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -444,7 +445,7 @@ dialog.pic-box::backdrop{background:#000}
       </div>
     </div>
 
-    <div class="toolbar"><div class="chips" id="pChips" role="group" aria-label="Plugin groups"></div></div>
+    <div class="toolbar"><div class="chips" id="pChips" role="group" aria-label="Plugin groups"></div><label class="sortby">Sort <select class="pick" id="pSort" aria-label="Sort the plugins"><option value="build">Build order</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">A to Z</option></select></label></div>
     <div id="pluginGrid"></div>
     <div class="foot-note"><span>Something not working? Tell me and I'll fix it.</span><a class="btn small ghost" id="reportBtn" href="https://github.com/eddy-99/eddys-3d-plugins-ingetrazo/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
   </section>
@@ -860,6 +861,8 @@ dialog.pic-box::backdrop{background:#000}
   /* ---------- Plugins ---------- */
   const PGROUPS = [["build","Building the model"],["detail","Shaping & detailing"],["print","Scaling & printing"],["helpers","Workspace helpers"],["other","More plugins"]];
   let pFilter = "all";
+  let pSort = "build";
+  try { pSort = localStorage.getItem("eb-plugin-sort") || "build"; } catch(e){}
   function renderPlugins(){
     const grid = $("#pluginGrid"); grid.replaceChildren();
     const n = state.plugins.length;
@@ -884,7 +887,15 @@ dialog.pic-box::backdrop{background:#000}
     const chipDefs = [...(nNew ? [["new", "New"]] : []), ["all", "All"], ...used];
     $("#pChips").replaceChildren(...chipDefs.map(([g, l]) => el("button", {class:"chip" + (g === "new" ? " chip-new" : ""), type:"button", "aria-pressed":String(g === pFilter),
       onclick: () => { pFilter = g; renderPlugins(); }}, l, el("span", {class:"n", text:String(g === "all" ? n : g === "new" ? nNew : state.plugins.filter(p => gOf(p) === g).length)}))));
-    const sortIn = list => [...list].sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || String(a.name).localeCompare(String(b.name)));
+    const byOrder = (a, b) => (a.order ?? 99) - (b.order ?? 99) || String(a.name).localeCompare(String(b.name));
+    const sortIn = list => [...list].sort(
+      pSort === "new" ? (a, b) => String(b.added || "").localeCompare(String(a.added || "")) || byOrder(a, b) :
+      pSort === "old" ? (a, b) => String(a.added || "9").localeCompare(String(b.added || "9")) || byOrder(a, b) :
+      pSort === "az" ? (a, b) => String(a.name).replace(/^3D\s+/i, "").localeCompare(String(b.name).replace(/^3D\s+/i, "")) :
+      byOrder);
+    const ps = $("#pSort");
+    if (ps){ ps.value = pSort; ps.onchange = () => { pSort = ps.value; try { localStorage.setItem("eb-plugin-sort", pSort); } catch(e){} renderPlugins(); }; }
+    const dated = pSort === "new" || pSort === "old";
     const fmtDate = iso => { try { return new Date(iso + "T12:00:00").toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"}); } catch(e){ return iso; } };
     const card = (p, showDate) => {
       const pg = safeUrl(p.github || ""), vid = safeUrl(p.video), pic = picSafe(p.pic);
@@ -904,7 +915,7 @@ dialog.pic-box::backdrop{background:#000}
     };
     const section = (title, list) => el("div", {class:"pgroup"},
       el("h2", {class:"grp-h"}, title, el("span", {class:"n", text:String(list.length)})),
-      el("div", {class:"plugins"}, list.map(p => card(p))));
+      el("div", {class:"plugins"}, list.map(p => card(p, dated))));
     const lg = $("#latestGrid");
     if (lg){
       const byAdded = [...state.plugins].sort((a, b) => String(b.added || "").localeCompare(String(a.added || "")) || (a.order ?? 99) - (b.order ?? 99));
@@ -918,6 +929,8 @@ dialog.pic-box::backdrop{background:#000}
         el("div", {class:"plugins"}, list.map(p => card(p, true))))));
     }
     if (pFilter === "new") grid.append(section("New plugins", sortIn(state.plugins.filter(p => p.isNew))));
+    else if (pFilter === "all" && pSort !== "build")
+      grid.append(section({new:"All plugins, newest first", old:"All plugins, oldest first", az:"All plugins, A to Z"}[pSort], sortIn(state.plugins)));
     else for (const [g, l] of used){
       if (pFilter !== "all" && pFilter !== g) continue;
       grid.append(section(l, sortIn(state.plugins.filter(p => gOf(p) === g))));
